@@ -2,6 +2,12 @@ import * as vscode from 'vscode';
 import * as yaml from 'yaml';
 import { TaskRegistry } from '../tasks';
 import type { TaskBase } from '../tasks/TaskBase';
+import { normalizeBoardType } from './constantsParser';
+import {
+  CAN_INST_KEY,
+  TASK_TYPE_KEY,
+  getBoardWriteViolation,
+} from './boardConstraints';
 
 const STRUCTURAL_FIELDS = new Set([
   'sdowrite_task_type',
@@ -149,6 +155,28 @@ export function validateOffsets(
           );
           d.source = 'ethercat-task-editor';
           d.code = 'field-mismatch';
+          diagnostics.push(d);
+        }
+      }
+
+      // Task type vs. the constraints of its module (board type)
+      if (hasTaskType && taskDef) {
+        const boardType = normalizeBoardType(slaveValues.board_type);
+        for (const key of [TASK_TYPE_KEY, CAN_INST_KEY]) {
+          if (taskValues[key] === undefined) continue;
+          const message = getBoardWriteViolation(boardType, key, Number(taskValues[key]));
+          if (!message) continue;
+          const range = getFieldRange(document, doc, [...pathBase, key]);
+          if (!range) continue;
+          const d = new vscode.Diagnostic(
+            range,
+            message,
+            key === TASK_TYPE_KEY
+              ? vscode.DiagnosticSeverity.Warning
+              : vscode.DiagnosticSeverity.Error,
+          );
+          d.source = 'ethercat-task-editor';
+          d.code = 'board-constraint';
           diagnostics.push(d);
         }
       }

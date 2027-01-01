@@ -52,9 +52,22 @@
   height: auto;
 }
 
-.task-type-item:hover {
+.task-type-item:hover:not(:disabled) {
   background: var(--vscode-list-hoverBackground);
   border-color: var(--vscode-focusBorder);
+}
+
+/* Task type not enabled on the module */
+.task-type-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.task-type-notice {
+  margin: 0 0 12px 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--vscode-descriptionForeground);
 }
 
 .task-type-label {

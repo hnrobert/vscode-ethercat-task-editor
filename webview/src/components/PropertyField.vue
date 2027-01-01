@@ -20,8 +20,8 @@
       :value="String(normalizedValue)"
       @change="onTaskTypeChange"
     >
-      <option v-for="ty in taskTypes" :key="ty.id" :value="ty.id">
-        {{ ty.id }} - {{ ty.name }}
+      <option v-for="ty in taskTypes" :key="ty.id" :value="ty.id" :disabled="!isTaskTypeSupported(ty.id)">
+        {{ ty.id }} - {{ ty.name }}{{ isTaskTypeSupported(ty.id) ? '' : ' (not supported on this module)' }}
       </option>
     </select>
 
@@ -58,6 +58,7 @@
       v-else-if="fieldDef?.type === 'select' && fieldDef.options"
       class="prop-select"
       :value="String(normalizedValue)"
+      :disabled="isDisabled"
       @change="onSelectChange"
     >
       <option
@@ -249,12 +250,20 @@ const isVisible = computed(() => {
 // 检查字段是否禁用
 const isDisabled = computed(() => {
   if (!fieldDef.value || !taskData.value) return false;
-  if (!fieldDef.value.has_disabled_when) return false;
-  if (taskData.value._fieldDisabled && props.prop in taskData.value._fieldDisabled) {
-    return taskData.value._fieldDisabled[props.prop];
-  }
-  return false;
+  return taskData.value._fieldDisabled?.[props.prop] ?? false;
 });
+
+// 当前模块允许的 task type；未定义表示不限制
+const supportedTaskTypes = computed<number[] | undefined>(() => {
+  if (props.path.length < 3) return undefined;
+  const slave = data.value?.slaves?.[props.path[1] as number];
+  if (!slave || typeof slave !== 'object') return undefined;
+  return slave[props.path[2] as string]?._supportedTaskTypes;
+});
+
+function isTaskTypeSupported(taskType: number): boolean {
+  return !supportedTaskTypes.value || supportedTaskTypes.value.includes(taskType);
+}
 
 // 获取有效选项
 const validOptions = computed<FieldOption[]>(() => {
@@ -323,6 +332,17 @@ const validationError = computed<ValidationError | null>(() => {
         severity: 'error',
       };
     }
+  }
+
+  // Module constraints (precomputed by the backend) — checked before the
+  // field-definition guard, as sdowrite_task_type has no field definition
+  const boardError = taskData.value?._boardFieldErrors?.[props.prop];
+  if (boardError) {
+    return {
+      field: props.prop,
+      message: boardError,
+      severity: 'error',
+    };
   }
 
   if (!fieldDef.value || !taskData.value) return null;

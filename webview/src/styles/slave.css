@@ -60,3 +60,15 @@
 .slave-content {
   padding: 0px 0px 8px 8px;
 }
+
+/* Module constraint notice (e.g. HPM6E80 single task type / single CAN) */
+.board-notice {
+  margin: 0 8px 8px;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--vscode-editor-foreground);
+  background-color: var(--vscode-inputValidation-infoBackground);
+  border: 1px solid var(--vscode-inputValidation-infoBorder);
+  border-radius: 3px;
+}
