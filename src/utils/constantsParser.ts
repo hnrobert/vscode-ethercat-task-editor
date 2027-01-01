@@ -26,6 +26,18 @@ function loadBoardConfig(extensionPath: string): BoardConfig {
   return parseYamlWithTags(text) as BoardConfig;
 }
 
+/** Board type as a number, from a numeric or "0x05"-style value */
+export function normalizeBoardType(raw: unknown, fallback = 3): number {
+  if (typeof raw === 'number') return raw;
+  if (typeof raw === 'string') {
+    const parsed = raw.toLowerCase().startsWith('0x')
+      ? parseInt(raw.slice(2), 16)
+      : Number(raw);
+    if (!isNaN(parsed)) return parsed;
+  }
+  return fallback;
+}
+
 export function getBoardTypes(extensionPath: string): BoardTypeDef[] {
   if (!cachedBoardTypes) {
     const raw = loadBoardConfig(extensionPath).board_types;

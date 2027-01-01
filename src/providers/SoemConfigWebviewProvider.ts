@@ -1,7 +1,14 @@
 import * as vscode from 'vscode';
 import * as yaml from 'yaml';
 import { parseYamlDocumentWithTags } from '../utils/yamlParser';
-import { getBoardTypes } from '../utils/constantsParser';
+import { getBoardTypes, normalizeBoardType } from '../utils/constantsParser';
+import {
+  applyBoardConstraints,
+  getBoardConstraint,
+  getBoardWriteViolation,
+  CAN_INST_KEY,
+  TASK_TYPE_KEY,
+} from '../utils/boardConstraints';
 import { TaskRegistry } from '../tasks';
 import { TaskTypeMemory } from '../utils/taskTypeMemory';
 import {
@@ -336,6 +343,8 @@ export class SoemConfigWebviewProvider implements vscode.WebviewViewProvider {
       }
     }
 
+    applyBoardConstraints(enriched);
+
     return enriched;
   }
 
@@ -362,6 +371,18 @@ export class SoemConfigWebviewProvider implements vscode.WebviewViewProvider {
 
     const doc = this.lastParsedDoc.doc;
 
+    const fieldKey = propertyPath[propertyPath.length - 1] as string;
+
+    // Module constraints (e.g. single-CAN modules) — refuse the write
+    if (propertyPath.length >= 7) {
+      const boardType = this.getSlaveBoardType(doc, propertyPath[1] as number, propertyPath[2] as string);
+      const violation = getBoardWriteViolation(boardType, fieldKey, Number(value));
+      if (violation) {
+        vscode.window.showWarningMessage(violation);
+        return;
+      }
+    }
+
     let finalValue = value;
     let isHex = false;
 
@@ -374,7 +395,6 @@ export class SoemConfigWebviewProvider implements vscode.WebviewViewProvider {
     }
 
     // 检查字段定义，判断是否应该使用十六进制
-    const fieldKey = propertyPath[propertyPath.length - 1] as string;
 
     // 某些字段始终使用十六进制格式
     const alwaysHexKeys = new Set([
@@ -525,6 +545,7 @@ export class SoemConfigWebviewProvider implements vscode.WebviewViewProvider {
           // Insert at position 0 (right after the slave key, which is the map itself)
           slaveNode.items.splice(0, 0, newPair);
 
+          this.pinCanInstToBoard(finalValue, doc.getIn([...slavePath, 'tasks'], true));
           await this.saveDoc(editor, doc);
           return;
         } else {
@@ -539,6 +560,7 @@ export class SoemConfigWebviewProvider implements vscode.WebviewViewProvider {
               return '0x' + (this as any).value.toString(16).padStart(2, '0');
             };
           }
+          this.pinCanInstToBoard(finalValue, doc.getIn([...slavePath, 'tasks'], true));
           await this.saveDoc(editor, doc);
           return;
         }
@@ -742,6 +764,34 @@ export class SoemConfigWebviewProvider implements vscode.WebviewViewProvider {
     return picked?.value;
   }
 
+  /** Board type of a slave, read from the YAML nodes (defaults to 0x03) */
+  private getSlaveBoardType(
+    doc: yaml.Document,
+    sIndex: number,
+    sKey: string,
+  ): number {
+    const node = doc.getIn(['slaves', sIndex, sKey, 'board_type'], true);
+    return normalizeBoardType(yaml.isScalar(node) ? node.value : undefined);
+  }
+
+  /**
+   * Pin every task's CAN instance to the one a single-CAN module provides
+   * (e.g. when a module is switched to HPM6E80)
+   */
+  private pinCanInstToBoard(boardType: number, tasksNode: unknown): void {
+    const canInstOptions = getBoardConstraint(boardType)?.canInstOptions;
+    if (canInstOptions?.length !== 1 || !yaml.isSeq(tasksNode)) return;
+
+    for (const taskNode of tasksNode.items) {
+      // Each entry is a single-pair map: { app_N: { ...fields } }
+      if (!yaml.isMap(taskNode) || !yaml.isMap(taskNode.items[0]?.value)) continue;
+      const canInstNode = taskNode.items[0].value.get(CAN_INST_KEY, true);
+      if (yaml.isScalar(canInstNode)) {
+        canInstNode.value = canInstOptions[0].value;
+      }
+    }
+  }
+
   private async addSlave() {
     const editor = vscode.window.activeTextEditor;
     if (!editor || !this.lastParsedDoc?.doc) return;
@@ -922,6 +972,15 @@ export class SoemConfigWebviewProvider implements vscode.WebviewViewProvider {
       tasksList.flow = false;
       const task = TaskRegistry.getTask(taskType);
       if (!task) return;
+      const violation = getBoardWriteViolation(
+        this.getSlaveBoardType(doc, sIndex, snKey),
+        TASK_TYPE_KEY,
+        taskType,
+      );
+      if (violation) {
+        vscode.window.showWarningMessage(violation);
+        return;
+      }
       const snakeName = toSnakeCase(task.getName());
       const index = nextTopicIndex(doc.toJSON(), snakeName);
       const segment = `${snakeName}_${index}`;

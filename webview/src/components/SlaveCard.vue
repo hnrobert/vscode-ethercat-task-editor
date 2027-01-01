@@ -32,6 +32,8 @@
 
     <SlavePdoStatus :s-index="sIndex" :slave="slave" />
 
+    <div v-if="sInfo?._boardNotice" class="board-notice">{{ sInfo._boardNotice }}</div>
+
     <div class="slave-content">
       <!-- Insert zone before first task (hidden when no tasks) -->
       <div
