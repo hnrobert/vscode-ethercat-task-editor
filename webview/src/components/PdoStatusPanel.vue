@@ -15,7 +15,15 @@ function getBoardType(slave: any): number {
   const key = getSlaveKey(slave);
   if (!key) return 3;
   const slaveData = slave[key];
-  return slaveData?.board_type ?? 3;
+  const rawValue = slaveData?.board_type;
+  if (rawValue === undefined) return 3;
+
+  // Typed tags resolve hex sources to "0x04"-style strings
+  if (typeof rawValue === 'string') {
+    const parsed = parseInt(rawValue, 16);
+    return isNaN(parsed) ? 3 : parsed;
+  }
+  return Number(rawValue);
 }
 
 function getSlaveKey(slave: any): string {
